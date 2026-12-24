@@ -174,9 +174,9 @@ show_main_menu() {
         echo -e "======================================================"
         echo -e "${GREEN}          XiaoHe-Box (小何全能多环境工具箱)          ${PLAIN}"
         echo -e "  系统: ${BLUE}${OS_NAME}${PLAIN} | 架构: ${BLUE}${ARCH}${PLAIN} | 模式: ${YELLOW}${ENV_MODE}${PLAIN}"
-        echo -e "  快捷命令: ${GREEN}xiaohe${PLAIN} 或 ${GREEN}xh${PLAIN} | GitHub: hezhanleiok"
+        echo -e "  快捷命令: ${GREEN}xiaohe${PLAIN} / ${GREEN}xh${PLAIN} | 直达: ${GREEN}status${PLAIN} / ${GREEN}sub${PLAIN} / ${GREEN}restart${PLAIN}"
         echo -e "======================================================"
-        echo -e " ${GREEN}1.${PLAIN} 低配 / 容器 / 沙盒引擎 (Xray + Argo 隧道 + 保活)"
+        echo -e " ${GREEN}1.${PLAIN} 低配 / 容器 / 沙盒双协议引擎 (Hysteria2 + Argo 隧道 + 批量优选)"
         echo -e " ${GREEN}2.${PLAIN} 高配 VPS 引擎 (VLESS-Reality / 3x-ui 面板)"
         echo -e " ${GREEN}3.${PLAIN} 出口分流降风险 (挂载 SOCKS5 住宅代理 / 恢复直连)"
         echo -e " ${GREEN}4.${PLAIN} SSL 证书管理 (acme.sh 正式证书 / 自签证书)"
@@ -216,5 +216,42 @@ show_main_menu() {
         fi
     done
 }
+
+show_cli_usage() {
+    cat << 'EOF'
+用法: xiaohe [子命令]
+  (无参数)    启动交互式主菜单
+  status      查看 xray / cloudflared / hysteria / http.server / keepalive 运行状态与 PID
+  sub         直接输出当前明文节点链接与 Base64 订阅
+  restart     一键重启容器/沙盒代理服务（临时隧道会自动刷新订阅）
+  help        显示本帮助信息
+EOF
+}
+
+if [ "$#" -gt 0 ]; then
+    case "$1" in
+        status)
+            show_lite_status
+            exit $?
+            ;;
+        sub)
+            show_sub_info
+            exit $?
+            ;;
+        restart)
+            restart_lite_services
+            exit $?
+            ;;
+        help|-h|--help)
+            show_cli_usage
+            exit 0
+            ;;
+        *)
+            echo "❌ 未知子命令: $1" >&2
+            show_cli_usage >&2
+            exit 1
+            ;;
+    esac
+fi
 
 show_main_menu

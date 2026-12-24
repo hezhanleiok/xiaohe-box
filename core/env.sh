@@ -62,22 +62,25 @@ detect_arch() {
             ARCH="amd64"
             XRAY_ARCH="64"
             CF_ARCH="amd64"
+            HY2_ARCH="amd64"
             ;;
         aarch64|arm64)
             ARCH="arm64"
             XRAY_ARCH="arm64-v8a"
             CF_ARCH="arm64"
+            HY2_ARCH="arm64"
             ;;
         *)
             ARCH="unsupported (${arch})"
             XRAY_ARCH=""
             CF_ARCH=""
+            HY2_ARCH=""
             ;;
     esac
 }
 
 ensure_supported_arch() {
-    if [ -z "${XRAY_ARCH:-}" ] || [ -z "${CF_ARCH:-}" ]; then
+    if [ -z "${XRAY_ARCH:-}" ] || [ -z "${CF_ARCH:-}" ] || [ -z "${HY2_ARCH:-}" ]; then
         echo -e "${RED}❌ 不支持的 CPU 架构: ${ARCH}（当前仅支持 amd64 / arm64）。${PLAIN}"
         return 1
     fi
@@ -226,6 +229,97 @@ gen_short_id() {
         printf '%s' "$val"
         return 0
     fi
+    return 1
+}
+
+gen_password() {
+    local val=""
+    if has_cmd openssl; then
+        val=$(openssl rand -hex 12 2>/dev/null | tr -d '\r\n' || true)
+    fi
+    if [ -z "$val" ] && has_cmd python3; then
+        val=$(python3 -c 'import secrets; print(secrets.token_hex(12))' 2>/dev/null | tr -d '\r\n' || true)
+    fi
+    if [ -z "$val" ] && [ -r /dev/urandom ] && has_cmd od; then
+        val=$(od -An -N12 -tx1 /dev/urandom 2>/dev/null | tr -d ' \t\r\n' || true)
+    fi
+    if [ -n "$val" ] && printf '%s' "$val" | grep -Eq '^[0-9a-zA-Z_-]{12,64}$'; then
+        printf '%s' "$val"
+        return 0
+    fi
+    return 1
+}
+
+is_port_free() {
+    local proto="$1"
+    local port="$2"
+    is_valid_port "$port" || return 1
+
+    if has_cmd python3; then
+        CHK_PROTO="$proto" CHK_PORT="$port" python3 - << 'PYEOF' >/dev/null 2>&1
+import os, socket, sys
+proto = os.environ["CHK_PROTO"]
+port = int(os.environ["CHK_PORT"])
+sock_type = socket.SOCK_DGRAM if proto == "udp" else socket.SOCK_STREAM
+s = socket.socket(socket.AF_INET, sock_type)
+try:
+    s.bind(("0.0.0.0", port))
+except OSError:
+    sys.exit(1)
+finally:
+    s.close()
+PYEOF
+        return $?
+    fi
+
+    if has_cmd ss; then
+        if [ "$proto" = "udp" ]; then
+            ! ss -uln 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]${port}$"
+        else
+            ! ss -tln 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]${port}$"
+        fi
+        return $?
+    elif has_cmd netstat; then
+        if [ "$proto" = "udp" ]; then
+            ! netstat -uln 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]${port}$"
+        else
+            ! netstat -tln 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]${port}$"
+        fi
+        return $?
+    fi
+
+    return 0
+}
+
+pick_free_port() {
+    local proto="${1:-udp}"
+    local preferred="${2:-}"
+    local i candidate rnd
+
+    if [ -n "$preferred" ] && is_valid_port "$preferred"; then
+        if [ "$IS_ROOT" = "true" ] || [ "$preferred" -ge 1024 ]; then
+            if is_port_free "$proto" "$preferred"; then
+                printf '%s' "$preferred"
+                return 0
+            fi
+        fi
+    fi
+
+    for i in $(seq 1 30); do
+        rnd=""
+        if [ -r /dev/urandom ] && has_cmd od; then
+            rnd=$(od -An -N2 -tu2 /dev/urandom 2>/dev/null | tr -d ' \t\r\n' || true)
+        fi
+        if ! is_positive_int "$rnd"; then
+            rnd=$((RANDOM + i * 37))
+        fi
+        candidate=$((20000 + (rnd % 40000)))
+        if is_port_free "$proto" "$candidate"; then
+            printf '%s' "$candidate"
+            return 0
+        fi
+    done
+
     return 1
 }
 

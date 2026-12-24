@@ -5,7 +5,10 @@
 ## ✨ 核心特性
 
 - **多环境自动嗅探**：自动识别系统发行版（Debian/Ubuntu/CentOS/Alpine）、CPU 架构（`amd64`/`arm64`）、权限（`root`/普通用户）及初始化系统（`systemd` / `OpenRC` / 容器无 `systemd` 模式）。
-- **低配/沙盒专属引擎 (`proxy_lite`)**：无需 `systemd` 和外网直连端口，一键部署 Xray (VLESS-WS) + Cloudflare Argo（固定 Token / 临时隧道）+ 本地订阅服务 + PID 守护保活。
+- **低配/沙盒双协议引擎 (`proxy_lite`)**：
+  - **极速零交互模式**：一键无需任何输入，自动生成随机 UUID / 密码 / 高位 UDP 端口 / 自签证书，拉起 **Hysteria2 直连** + **Xray (VLESS-WS) + Argo 临时隧道** + **批量 CF 优选节点池（30~40 个节点）** + PID 保活守护。
+  - **专业自定义模式**：支持固定 Argo Token 隧道或临时隧道，并可选开启 Hysteria2 直连节点，统一汇总进同一份 Base64 订阅。
+- **内置 Cloudflare 优选节点池 (`core/sub.sh`)**：默认覆盖 6 个优选域名/Anycast IP × 6 个 CF HTTPS 端口（`443/2053/2083/2087/2096/8443`）= **36 个优选节点**，叠加默认 Argo 节点与置顶 Hysteria2 直连节点，单行 Base64 输出，导入 v2rayN 即可一键真连接测速。
 - **高配 VPS 引擎 (`proxy_full`)**：一键部署 VLESS-Vision-Reality 节点、自动注册 `systemd` 开机自启（无 `systemd`/非 `root` 自动回退后台模式），支持快速调用 3x-ui 面板。
 - **出口分流降风险 (`warp_route`)**：一键将 `proxy_lite` 的 Xray 出口切换为自定义 SOCKS5 住宅/落地代理或恢复直连（`freedom`）；修改前自动备份配置并通过 `xray run -test` 自动兼容新版扁平格式与旧版 `servers[]` 格式。
 - **系统运维与证书 (`vps_base` / `cert`)**：一键安装基础依赖（含 `openssl` / `iproute2` / `psmisc`）、开启 BBR、管理端口与防火墙、添加 Swap 虚拟内存、`acme.sh` 正式证书与自签证书（含 SAN）申请。
@@ -13,7 +16,7 @@
 
 ---
 
-## 🚀 一键运行命令
+## 🚀 一键运行与快捷子命令
 
 在已安装 `bash` 与 `curl`（或 `wget`）的 Linux 终端中执行：
 
@@ -23,6 +26,30 @@ bash <(curl -fsSL https://raw.githubusercontent.com/hezhanleiok/xiaohe-box/main/
 
 > - `root` 用户快捷命令软链接位于 `/usr/local/bin/xiaohe`（别名 `xh`）。
 > - 非 `root` 用户快捷命令软链接位于 `$HOME/.local/bin/xiaohe`（别名 `xh`）；若 `$HOME/.local/bin` 不在 `$PATH` 中，脚本会自动防重复追加至 `~/.bashrc` 与 `~/.profile`，执行 `source ~/.bashrc` 或重开终端即可生效。
+
+### 命令行直达子命令（免进菜单）
+
+```bash
+xiaohe status    # 查看 xray / cloudflared / hysteria / http.server / keepalive 运行状态与 PID
+xiaohe sub       # 直接输出当前明文节点链接与单行 Base64 订阅
+xiaohe restart   # 一键重启容器/沙盒代理服务（临时隧道重启后会自动刷新订阅）
+xiaohe help      # 查看子命令帮助
+```
+
+---
+
+## ⚡ CF 优选节点池自定义
+
+`core/sub.sh` 默认生成：**置顶 Hysteria2 直连（如已启用） + Argo 默认域名 (`443`) + 6 组优选域名/IP × 6 个端口 (`443/2053/2083/2087/2096/8443`)**。
+
+可通过以下任意方式覆盖优选池：
+
+- **外部文件**：写入 `$BASE_DIR/sub/cf_hosts.txt`（每行一个域名或 IP，支持 `#` 注释），或通过环境变量 `CF_OPTIMIZE_FILE=/path/to/hosts.txt` 指定。
+- **环境变量**：
+  - `CF_OPTIMIZE_HOSTS="cf.example.com 104.16.132.229"`（空格或逗号分隔）
+  - `CF_OPTIMIZE_PORTS="443,2053,2083,2087,2096,8443"`（空格或逗号分隔）
+  - `HY2_SNI="www.bing.com"`（极速模式自签证书 SNI）
+  - `KEEPALIVE_URL="https://cp.cloudflare.com/generate_204"`（保活探活地址）
 
 ---
 
@@ -61,14 +88,14 @@ docker run -d --name xiaohe-box --restart always \
 xiaohe-box/
 ├── .gitattributes                   # 统一 LF 换行符规则（防 Windows CRLF 污染）
 ├── .dockerignore                    # 精简 Docker 构建上下文
-├── install.sh                       # 总入口：环境检测、拉取模块、快捷命令与主菜单
+├── install.sh                       # 总入口：环境检测、拉取模块、CLI 子命令与主菜单
 ├── core/
-│   ├── env.sh                       # 环境嗅探库与公共工具函数（OS/架构/下载/PID/校验）
-│   └── sub.sh                       # 本地单行 Base64 订阅生成器与 HTTP 服务
+│   ├── env.sh                       # 环境嗅探库与公共工具函数（OS/架构/下载/端口/PID/校验）
+│   └── sub.sh                       # CF 优选节点池与单行 Base64 统一订阅生成器
 ├── modules/
 │   ├── vps_base.sh                  # 基础依赖、BBR、Swap、端口与防火墙管理
 │   ├── cert.sh                      # acme.sh 证书申请与自签证书生成（含 SAN）
-│   ├── proxy_lite.sh                # 容器/沙盒引擎（Xray + Argo 隧道 + PID 保活）
+│   ├── proxy_lite.sh                # 容器/沙盒双协议引擎（Hysteria2 + Argo + 批量优选 + 保活）
 │   ├── proxy_full.sh                # 高配 VPS 引擎（VLESS-Reality / 3x-ui）
 │   └── warp_route.sh                # 出口分流（自定义 SOCKS5 住宅/落地代理 / 恢复直连）
 ├── docker/
