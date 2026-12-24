@@ -12,7 +12,7 @@
 - **高配 VPS 引擎 (`proxy_full`)**：一键部署 VLESS-Vision-Reality 节点、自动注册 `systemd` 开机自启（无 `systemd`/非 `root` 自动回退后台模式），支持快速调用 3x-ui 面板。
 - **出口分流降风险 (`warp_route`)**：一键将 `proxy_lite` 的 Xray 出口切换为自定义 SOCKS5 住宅/落地代理或恢复直连（`freedom`）；修改前自动备份配置并通过 `xray run -test` 自动兼容新版扁平格式与旧版 `servers[]` 格式。
 - **系统运维与证书 (`vps_base` / `cert`)**：一键安装基础依赖（含 `openssl` / `iproute2` / `psmisc`）、开启 BBR、管理端口与防火墙、添加 Swap 虚拟内存、`acme.sh` 正式证书与自签证书（含 SAN）申请。
-- **Docker / PaaS 一键部署**：基于 `alpine:3.25` 的多架构镜像（构建期预打包 `xray` 与 `cloudflared`），内置进程监管、优雅退出、随机 UUID 与临时隧道自动订阅生成。
+- **Docker / PaaS 一键部署**：基于 `alpine:3.25` 的多架构镜像（构建期预打包 `xray`、`cloudflared` 与 `hysteria`），内置 Hysteria2 直连、CF 批量优选节点池、进程监管、优雅退出、随机 UUID/密码与临时隧道自动订阅生成。
 
 ---
 
@@ -60,10 +60,15 @@ xiaohe help      # 查看子命令帮助
 ```bash
 docker run -d --name xiaohe-box --restart always \
   -p 3000:3000 \
+  -p 8443:8443/udp \
   -e UUID="$(cat /proc/sys/kernel/random/uuid)" \
   -e ARGO_TOKEN="你的Cloudflare隧道Token" \
   -e ARGO_DOMAIN="v1.example.com" \
   -e SUB_PORT="3000" \
+  -e HY2_ENABLE="true" \
+  -e HY2_PORT="8443" \
+  -e HY2_PASSWORD="你的强密码" \
+  -e HY2_HOST="你的公网IP或域名" \
   ghcr.io/hezhanleiok/xiaohe-box:latest
 ```
 
@@ -78,7 +83,13 @@ docker run -d --name xiaohe-box --restart always \
 | `SUB_BIND` | `0.0.0.0` | 订阅 HTTP 服务监听地址（仅本地访问可改为 `127.0.0.1`） |
 | `ARGO_TOKEN` | 空（临时隧道） | Cloudflare 固定隧道 Token（通过 `TUNNEL_TOKEN` 环境变量传入） |
 | `ARGO_DOMAIN` | 空 | 固定隧道绑定的节点域名（临时隧道模式会自动提取 `trycloudflare.com` 并生成订阅） |
-| `CF_OPTIMIZE_HOST` | `cf.877774.xyz` | 优选 Cloudflare 节点地址 |
+| `HY2_ENABLE` | `true` | 是否启用 Hysteria2 直连（设为 `false` 跳过） |
+| `HY2_PORT` | `8443` | Hysteria2 UDP 监听端口（非 root 需 `>=1024`） |
+| `HY2_PASSWORD` | 自动随机生成并打印到日志 | Hysteria2 认证密码 |
+| `HY2_SNI` | `www.bing.com` | Hysteria2 自签 EC 证书 SNI（复用 `/app/cert` 已挂载证书） |
+| `HY2_HOST` | 自动探测公网 IP | Hysteria2 订阅链接地址（支持 IPv6 自动加方括号） |
+| `CF_OPTIMIZE_HOSTS` | 内置 6 个优选域名/IP | 空格或逗号分隔，覆盖 CF 优选节点地址池 |
+| `CF_OPTIMIZE_PORTS` | `443 2053 2083 2087 2096 8443` | 空格或逗号分隔，覆盖 CF 优选 HTTPS 端口 |
 
 ---
 
@@ -99,8 +110,8 @@ xiaohe-box/
 │   ├── proxy_full.sh                # 高配 VPS 引擎（VLESS-Reality / 3x-ui）
 │   └── warp_route.sh                # 出口分流（自定义 SOCKS5 住宅/落地代理 / 恢复直连）
 ├── docker/
-│   ├── Dockerfile                   # Alpine 3.25 多架构镜像（构建期预打包 xray / cloudflared）
-│   └── entrypoint.sh                # Docker 免交互启动、临时隧道订阅生成与进程监管
+│   ├── Dockerfile                   # Alpine 3.25 多架构镜像（预打包 xray / cloudflared / hysteria）
+│   └── entrypoint.sh                # Docker 免交互启动、Hy2 + 批量 CF 订阅生成与进程监管
 └── .github/workflows/
     └── docker-build.yml             # GitHub Actions 自动构建并推送 GHCR 多架构镜像
 ```
