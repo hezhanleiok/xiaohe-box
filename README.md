@@ -29,11 +29,28 @@ bash <(curl -fsSL https://raw.githubusercontent.com/hezhanleiok/xiaohe-box/main/
 
 ### 命令行直达子命令（免进菜单）
 
+查看 `xray` / `cloudflared` / `hysteria` / `http.server` / `keepalive` 运行状态与 PID：
+
 ```bash
-xiaohe status    # 查看 xray / cloudflared / hysteria / http.server / keepalive 运行状态与 PID
-xiaohe sub       # 直接输出当前明文节点链接与单行 Base64 订阅
-xiaohe restart   # 一键重启容器/沙盒代理服务（临时隧道重启后会自动刷新订阅）
-xiaohe help      # 查看子命令帮助
+xiaohe status
+```
+
+直接输出当前明文节点链接与单行 Base64 订阅：
+
+```bash
+xiaohe sub
+```
+
+一键重启容器/沙盒代理服务（临时隧道重启后会自动刷新订阅）：
+
+```bash
+xiaohe restart
+```
+
+查看子命令帮助：
+
+```bash
+xiaohe help
 ```
 
 ---
@@ -57,11 +74,24 @@ xiaohe help      # 查看子命令帮助
 
 推送代码到 GitHub 后，GitHub Actions 会自动构建 `linux/amd64` 与 `linux/arm64` 多架构镜像并发布至 `ghcr.io/<owner>/<repo>:latest`（自动转小写，兼容 Fork）。
 
+### 场景一：VPS / 支持 UDP 的平台（推荐，Hysteria2 直连 + Argo + 36 个 CF 优选节点）
+
+**极速零配置版**（不填 Token，自动随机生成 UUID 与 Hysteria2 密码，走临时隧道 + Hysteria2 直连）：
+
 ```bash
 docker run -d --name xiaohe-box --restart always \
   -p 3000:3000 \
   -p 8443:8443/udp \
-  -e UUID="$(cat /proc/sys/kernel/random/uuid)" \
+  ghcr.io/hezhanleiok/xiaohe-box:latest
+```
+
+**固定隧道版**（绑定自有 Cloudflare 隧道与域名，UUID、密码及 `HY2_HOST` 可按需修改或留空自动生成/探测）：
+
+```bash
+docker run -d --name xiaohe-box --restart always \
+  -p 3000:3000 \
+  -p 8443:8443/udp \
+  -e UUID="你的UUID或留空删除本行自动生成" \
   -e ARGO_TOKEN="你的Cloudflare隧道Token" \
   -e ARGO_DOMAIN="v1.example.com" \
   -e SUB_PORT="3000" \
@@ -71,6 +101,33 @@ docker run -d --name xiaohe-box --restart always \
   -e HY2_HOST="你的公网IP或域名" \
   ghcr.io/hezhanleiok/xiaohe-box:latest
 ```
+
+> 提示：部署完成后请在服务器防火墙 / 云厂商安全组中放行 `8443/UDP`（如需外网访问订阅，再放行 `3000/TCP`）；订阅地址为 `http://你的服务器IP:3000/sub.txt`。
+
+---
+
+### 场景二：不支持 UDP 的纯 HTTP PaaS 平台（如 Koyeb、Render、Northflank 等）
+
+不映射 UDP 端口并关闭 Hysteria2，Argo 隧道与 36 个 CF 优选节点依然完全可用：
+
+```bash
+docker run -d --name xiaohe-box --restart always \
+  -p 3000:3000 \
+  -e HY2_ENABLE="false" \
+  -e SUB_PORT="3000" \
+  ghcr.io/hezhanleiok/xiaohe-box:latest
+```
+
+**网页端环境变量对照表**（在 PaaS 控制台直接填入即可，无需手动映射 UDP 端口）：
+
+| 环境变量 | 推荐值 | 是否必填 | 说明 |
+| --- | --- | --- | --- |
+| `HY2_ENABLE` | `false` | 必填 | 关闭 Hysteria2（纯 HTTP 平台无法入站 UDP） |
+| `SUB_PORT` | `3000` | 必填 | 订阅 HTTP 服务端口（与平台配置的 HTTP 端口保持一致） |
+| `ARGO_TOKEN` | 你的 Cloudflare 隧道 Token | 可选 | 留空时自动启动 `trycloudflare.com` 临时隧道 |
+| `ARGO_DOMAIN` | `v1.example.com` | 可选 | 固定隧道模式必填；临时隧道模式留空自动生成 |
+
+> 说明：设置 `HY2_ENABLE=false` 后仅跳过 Hysteria2 进程，Xray (VLESS-WS) + Cloudflare Argo 隧道 + 36 个 CF 优选节点订阅仍正常生成与运行。
 
 ### 常用环境变量
 
